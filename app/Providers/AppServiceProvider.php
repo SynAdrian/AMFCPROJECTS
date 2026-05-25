@@ -26,28 +26,32 @@ class AppServiceProvider extends ServiceProvider
         Schema::defaultStringLength(191);
         Paginator::useBootstrap();
 
-        if (Schema::hasTable('users') && ! User::where('role', 'admin')->exists()) {
-            User::updateOrCreate(
-                ['username' => 'admin'],
-                [
-                    'name' => 'Admin User',
-                    'password' => Hash::make('Admin12345!'),
-                    'role' => 'admin',
-                    'is_active' => true,
-                ]
-            );
-        }
+        try {
+            if (Schema::hasTable('users') && ! User::where('role', 'admin')->exists()) {
+                User::updateOrCreate(
+                    ['username' => 'admin'],
+                    [
+                        'name' => 'Admin User',
+                        'password' => Hash::make('Admin12345!'),
+                        'role' => 'admin',
+                        'is_active' => true,
+                    ]
+                );
+            }
 
-        if (Schema::hasTable('users') && ! User::where('role', 'teacher')->exists()) {
-            User::updateOrCreate(
-                ['username' => 'teacher'],
-                [
-                    'name' => 'Teacher User',
-                    'password' => Hash::make('Teacher12345!'),
-                    'role' => 'teacher',
-                    'is_active' => true,
-                ]
-            );
+            if (Schema::hasTable('users') && ! User::where('role', 'teacher')->exists()) {
+                User::updateOrCreate(
+                    ['username' => 'teacher'],
+                    [
+                        'name' => 'Teacher User',
+                        'password' => Hash::make('Teacher12345!'),
+                        'role' => 'teacher',
+                        'is_active' => true,
+                    ]
+                );
+            }
+        } catch (\Exception $e) {
+            // Catch exception when DB is not available during build step
         }
     }
 }
