@@ -34,6 +34,8 @@ class StudentAjaxCrudTest extends TestCase
             ->get(route('students.create'))
             ->assertOk()
             ->assertSee('student-form-wrapper', false)
+            ->assertSee('action="' . route('students.store') . '"', false)
+            ->assertDontSee('PROMO50', false)
             ->assertSee('Add Student', false);
 
         $this->adminSession($admin)
@@ -48,6 +50,8 @@ class StudentAjaxCrudTest extends TestCase
             ->get(route('students.edit', $student->id))
             ->assertOk()
             ->assertSee('Edit Student', false)
+            ->assertSee('action="' . route('students.update', $student->id) . '"', false)
+            ->assertDontSee('PROMO50', false)
             ->assertSee('ajax_student', false);
     }
 
@@ -76,7 +80,8 @@ class StudentAjaxCrudTest extends TestCase
 
         $storeResponse->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('message', 'Student added successfully.');
+            ->assertJsonPath('message', 'Student added successfully.')
+            ->assertDontSee('PROMO50', false);
 
         $student = Student::where('username', 'ajax_store_student')->firstOrFail();
 
@@ -106,7 +111,8 @@ class StudentAjaxCrudTest extends TestCase
 
         $updateResponse->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('message', 'Student updated successfully.');
+            ->assertJsonPath('message', 'Student updated successfully.')
+            ->assertDontSee('PROMO50', false);
 
         $student->refresh();
 
@@ -129,7 +135,8 @@ class StudentAjaxCrudTest extends TestCase
 
         $deleteResponse->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('message', 'Student deleted successfully.');
+            ->assertJsonPath('message', 'Student deleted successfully.')
+            ->assertDontSee('PROMO50', false);
 
         $this->assertDatabaseMissing('students', ['id' => $student->id]);
         $this->assertDatabaseMissing('users', ['id' => $student->user_id]);
@@ -154,7 +161,71 @@ class StudentAjaxCrudTest extends TestCase
 
         $response->assertStatus(422)
             ->assertJsonPath('success', false)
-            ->assertSee('student-form-wrapper', false);
+            ->assertSee('student-form-wrapper', false)
+            ->assertDontSee('PROMO50', false);
+    }
+
+    public function test_admin_can_use_standalone_student_create_and_edit_forms(): void
+    {
+        $admin = $this->makeAdminUser();
+        $degree = Degree::create(['name' => 'Bachelor of Science in Data Science']);
+
+        $this->adminSession($admin)
+            ->get(route('students.create'))
+            ->assertOk()
+            ->assertSee('action="' . route('students.store') . '"', false);
+
+        $storeResponse = $this->adminSession($admin)
+            ->post(route('students.store'), [
+                'username' => 'standalone_student',
+                'password' => 'Password123!',
+                'password_confirmation' => 'Password123!',
+                'fname' => 'Standalone',
+                'mname' => 'Create',
+                'lname' => 'Student',
+                'contact_number' => '09175551234',
+                'email' => 'standalone_student@example.com',
+                'description' => 'Created through normal form post',
+                'degree_id' => $degree->id,
+            ]);
+
+        $storeResponse->assertRedirect(route('students.index'));
+
+        $student = Student::where('username', 'standalone_student')->firstOrFail();
+        $linkedUser = User::findOrFail($student->user_id);
+
+        $this->assertTrue(Hash::check('Password123!', $linkedUser->password));
+
+        $this->adminSession($admin)
+            ->get(route('students.edit', $student->id))
+            ->assertOk()
+            ->assertSee('action="' . route('students.update', $student->id) . '"', false)
+            ->assertSee('name="_method" value="PUT"', false);
+
+        $updateResponse = $this->adminSession($admin)
+            ->post(route('students.update', $student->id), [
+                '_method' => 'PUT',
+                'username' => 'standalone_student_updated',
+                'password' => '',
+                'password_confirmation' => '',
+                'fname' => 'Standalone',
+                'mname' => 'Updated',
+                'lname' => 'Student',
+                'contact_number' => '09176667777',
+                'email' => 'standalone_student_updated@example.com',
+                'description' => 'Updated through normal form post',
+                'degree_id' => $degree->id,
+            ]);
+
+        $updateResponse->assertRedirect(route('students.show', $student->id));
+
+        $student->refresh();
+        $linkedUser->refresh();
+
+        $this->assertSame('standalone_student_updated', $student->username);
+        $this->assertSame('standalone_student_updated@example.com', $student->email);
+        $this->assertSame('standalone_student_updated', $linkedUser->username);
+        $this->assertTrue(Hash::check('Password123!', $linkedUser->password));
     }
 
     private function adminSession(User $admin): self

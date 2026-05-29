@@ -13,7 +13,7 @@
         <p>{{ $isEdit ? 'Update the student details below.' : 'Fill in the student information below.' }}</p>
     </div>
 
-    <form method="POST" class="student-form ajax-student-form" data-ajax-form="jquery" data-submit-url="{{ $formAction }}" data-submit-method="POST">
+    <form method="POST" action="{{ $formAction }}" class="student-form ajax-student-form" data-ajax-form="jquery" data-submit-url="{{ $formAction }}" data-submit-method="POST">
         @csrf
         @if ($isEdit)
             @method('PUT')

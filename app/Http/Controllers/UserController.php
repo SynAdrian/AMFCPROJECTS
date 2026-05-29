@@ -8,6 +8,9 @@ use App\Models\Profile;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Validator;
+use Symfony\Component\HttpFoundation\Response;
+
 class UserController extends Controller
 {
     public function showLoginForm()
@@ -69,19 +72,21 @@ class UserController extends Controller
 
     public function logoutRequest(Request $request)
     {
-        return $this->sessionUserAccount();
+        return $this->sessionUserAccount($request);
     }
 
-    public function sessionUserAccount()
+    public function sessionUserAccount(?Request $request = null)
     {
+        $request ??= request();
+
         Session::forget('Logged_id');
         Session::forget('Logged_username');
         Session::forget('Logged_role');
 
-        request()->session()->invalidate();
-        request()->session()->regenerateToken();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
 
-        return redirect()->route('login');
+        return $this->withNoStoreHeaders(redirect()->route('login'));
     }
 
     private function dashboardRouteByRole(string $role): string
@@ -99,53 +104,75 @@ class UserController extends Controller
         return in_array($role, ['student', 'teacher', 'admin'], true);
     }
 
-    public function showChangePasswordForm()
+    public function showChangePasswordForm(Request $request)
     {
-        $userId = request()->input('user_id');
+        $loggedId = (int) Session::get('Logged_id', 0);
+        $userId = (int) $request->input('user_id', 0);
 
-        if (! $userId) {
-            return redirect()->route('login')->withErrors([
+        if (! $loggedId || ! $userId || $loggedId !== $userId) {
+            return $this->withNoStoreHeaders(redirect()->route('login')->withErrors([
                 'username' => 'User not found. Please log in again.',
-            ]);
+            ]));
         }
 
-        $user = $userId ? User::find($userId) : null;
+        $user = User::find($userId);
 
         if (! $user) {
-            return redirect()->route('login')->withErrors([
+            return $this->withNoStoreHeaders(redirect()->route('login')->withErrors([
                 'username' => 'User not found. Please log in again.',
-            ]);
+            ]));
         }
 
-        return view('changePassword', ['user' => $user]);
+        return $this->withNoStoreHeaders(response()->view('changePassword', ['user' => $user]));
     }
 
     public function changePasswordRequest(Request $request)
     {
+        $loggedId = (int) Session::get('Logged_id', 0);
+
+        if (! $loggedId) {
+            return $this->withNoStoreHeaders(redirect()->route('login')->withErrors([
+                'username' => 'User not found. Please log in again.',
+            ]));
+        }
+
         if (! $request->filled('current_password') && $request->filled('old_password')) {
             $request->merge(['current_password' => $request->input('old_password')]);
         }
 
-        $validated = $request->validate([
+        $validator = Validator::make($request->all(), [
             'user_id' => 'required|integer|exists:users,id',
             'current_password' => 'required|string',
             'password' => 'required|string|min:8|confirmed',
         ]);
 
-        $userId = $validated['user_id'];
-        $user = $userId ? User::find($userId) : null;
+        if ($validator->fails()) {
+            return $this->withNoStoreHeaders(back()->withErrors($validator)->withInput());
+        }
+
+        $validated = $validator->validated();
+
+        $userId = (int) $validated['user_id'];
+
+        if ($loggedId !== $userId) {
+            return $this->withNoStoreHeaders(redirect()->route('login')->withErrors([
+                'username' => 'User not found. Please log in again.',
+            ]));
+        }
+
+        $user = User::find($userId);
 
         if (! $user) {
-            return redirect()->route('login')->withErrors([
+            return $this->withNoStoreHeaders(redirect()->route('login')->withErrors([
                 'username' => 'User not found. Please log in again.',
-            ]);
+            ]));
         }
 
         if (! Hash::check($validated['current_password'], (string) $user->password)) {
-            return redirect()->route('password.change.form', ['user_id' => $userId])
+            return $this->withNoStoreHeaders(redirect()->route('password.change.form', ['user_id' => $userId])
                 ->withErrors([
                     'current_password' => 'Current password is incorrect.',
-                ])->withInput();
+                ])->withInput());
         }
 
         $newHash = Hash::make($validated['password']);
@@ -165,12 +192,12 @@ class UserController extends Controller
         }
 
         if ($user->role === 'student') {
-            return redirect()->route('dashboard.student')
-                ->with('success', 'Your password has been updated successfully.');
+            return $this->withNoStoreHeaders(redirect()->route('dashboard.student')
+                ->with('success', 'Your password has been updated successfully.'));
         }
 
-        return redirect()->route('password.change.form', ['user_id' => $user->id])
-            ->with('status', 'Your password has been updated successfully.');
+        return $this->withNoStoreHeaders(redirect()->route('password.change.form', ['user_id' => $user->id])
+            ->with('status', 'Your password has been updated successfully.'));
     }
 
     public function resetPasswordRequest(Request $request)
@@ -370,5 +397,14 @@ class UserController extends Controller
     private function profilesTableExists(): bool
     {
         return Schema::hasTable('profiles');
+    }
+
+    private function withNoStoreHeaders(Response $response): Response
+    {
+        $response->headers->set('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+        $response->headers->set('Pragma', 'no-cache');
+        $response->headers->set('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
+
+        return $response;
     }
 }

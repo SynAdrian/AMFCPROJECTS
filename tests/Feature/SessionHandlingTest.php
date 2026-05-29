@@ -86,4 +86,52 @@ class SessionHandlingTest extends TestCase
 
         $this->assertStringContainsString('no-store', $loggedInChangePassword->headers->get('Cache-Control'));
     }
+
+    public function test_change_password_request_must_match_the_logged_in_user_session(): void
+    {
+        $loggedInUser = User::create([
+            'name' => 'Logged Student',
+            'username' => 'logged_student',
+            'password' => Hash::make('Password123!'),
+            'role' => 'student',
+            'is_active' => true,
+            'must_change_password' => true,
+        ]);
+
+        $otherUser = User::create([
+            'name' => 'Other Student',
+            'username' => 'other_student',
+            'password' => Hash::make('Password123!'),
+            'role' => 'student',
+            'is_active' => true,
+            'must_change_password' => true,
+        ]);
+
+        $mismatchedForm = $this->withSession([
+            'Logged_id' => $loggedInUser->id,
+            'Logged_username' => $loggedInUser->username,
+            'Logged_role' => $loggedInUser->role,
+        ])->get(route('password.change.form', ['user_id' => $otherUser->id]))
+            ->assertRedirect(route('login'))
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
+
+        $this->assertStringContainsString('no-store', $mismatchedForm->headers->get('Cache-Control'));
+
+        $mismatchedSubmit = $this->withSession([
+            'Logged_id' => $loggedInUser->id,
+            'Logged_username' => $loggedInUser->username,
+            'Logged_role' => $loggedInUser->role,
+        ])->post(route('password.change.request'), [
+            'user_id' => $otherUser->id,
+            'current_password' => 'Password123!',
+            'password' => 'Password456!',
+            'password_confirmation' => 'Password456!',
+        ])->assertRedirect(route('login'))
+            ->assertHeader('Pragma', 'no-cache')
+            ->assertHeader('Expires', 'Sat, 01 Jan 2000 00:00:00 GMT');
+
+        $this->assertStringContainsString('no-store', $mismatchedSubmit->headers->get('Cache-Control'));
+        $this->assertTrue(Hash::check('Password123!', $otherUser->fresh()->password));
+    }
 }
