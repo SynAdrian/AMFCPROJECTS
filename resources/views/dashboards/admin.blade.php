@@ -13,10 +13,6 @@
             <div class="entity-actions">
                 <a href="{{ route('students.create') }}" class="button-primary">Add Student</a>
                 <a href="{{ route('teachers.create') }}" class="button-secondary">Add Teacher</a>
-                <a href="{{ route('courses.create') }}" class="button-primary">Add Subject</a>
-                <a href="{{ route('courses.index') }}" class="button-secondary">Subjects</a>
-                <a href="{{ route('admin.enrollments.index') }}" class="button-primary">Enrollments</a>
-                <a href="{{ route('admin.enrollments.create') }}" class="button-secondary">Enroll Student</a>
             </div>
         </header>
 
@@ -71,10 +67,6 @@
                             <li>No subject records yet.</li>
                         @endforelse
                     </ul>
-                    <div class="form-actions" style="margin-top: 0.75rem;">
-                        <a href="{{ route('courses.create') }}" class="button-primary">Add Subject</a>
-                        <a href="{{ route('courses.index') }}" class="button-secondary">View Subjects</a>
-                    </div>
                 </article>
 
                 <article class="info-card">
