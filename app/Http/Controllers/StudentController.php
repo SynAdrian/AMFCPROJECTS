@@ -113,10 +113,10 @@ class StudentController extends Controller
 
         $validated = $validator->validated();
 
-        if (User::where('name', $validated['username'])->exists()) {
+        if (User::where('username', $validated['username'])->exists()) {
             return $this->studentCustomErrorResponse(
                 $request,
-                ['username' => 'Username already exists as a users.name key.'],
+                ['username' => 'Username already exists as a users.username key.'],
                 Degree::all()
             );
         }
@@ -128,7 +128,6 @@ class StudentController extends Controller
             $hashedPassword = $this->makePasswordHash($validated['password']);
 
             $userData = [
-                'name' => $validated['username'],
                 'username' => $validated['username'],
                 'password' => $hashedPassword,
                 'role' => 'student',
@@ -200,7 +199,7 @@ class StudentController extends Controller
 
         $validated = $validator->validated();
 
-        $nameKeyQuery = User::where('name', $validated['username']);
+        $nameKeyQuery = User::where('username', $validated['username']);
         if ($userId) {
             $nameKeyQuery->where('id', '!=', $userId);
         }
@@ -208,7 +207,7 @@ class StudentController extends Controller
         if ($nameKeyQuery->exists()) {
             return $this->studentCustomErrorResponse(
                 $request,
-                ['username' => 'Username already exists as a users.name key.'],
+                ['username' => 'Username already exists as a users.username key.'],
                 Degree::all(),
                 $student
             );
@@ -230,7 +229,6 @@ class StudentController extends Controller
             }
 
             $userData = [
-                'name' => $validated['username'],
                 'username' => $validated['username'],
                 'role' => 'student',
                 'is_active' => true,

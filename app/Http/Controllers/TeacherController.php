@@ -56,9 +56,9 @@ class TeacherController extends Controller
             'description' => 'nullable|string',
         ]);
 
-        if (User::where('name', $validated['username'])->exists()) {
+        if (User::where('username', $validated['username'])->exists()) {
             return back()
-                ->withErrors(['username' => 'Username already exists as a users.name key.'])
+                ->withErrors(['username' => 'Username already exists as a users.username key.'])
                 ->withInput();
         }
 
@@ -66,7 +66,6 @@ class TeacherController extends Controller
             $hashedPassword = Hash::make($validated['password']);
 
             $user = User::create([
-                'name' => $validated['username'],
                 'username' => $validated['username'],
                 'password' => $hashedPassword,
                 'role' => 'teacher',
@@ -142,14 +141,14 @@ class TeacherController extends Controller
             'description' => 'nullable|string',
         ]);
 
-        $nameKeyQuery = User::where('name', $validated['username']);
+        $nameKeyQuery = User::where('username', $validated['username']);
         if ($userId) {
             $nameKeyQuery->where('id', '!=', $userId);
         }
 
         if ($nameKeyQuery->exists()) {
             return back()
-                ->withErrors(['username' => 'Username already exists as a users.name key.'])
+                ->withErrors(['username' => 'Username already exists as a users.username key.'])
                 ->withInput();
         }
 
@@ -166,7 +165,6 @@ class TeacherController extends Controller
             }
 
             $userData = [
-                'name' => $validated['username'],
                 'username' => $validated['username'],
                 'role' => 'teacher',
                 'is_active' => true,
