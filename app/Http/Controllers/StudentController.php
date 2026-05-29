@@ -17,8 +17,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
+use Illuminate\Support\Facades\Log;
 use Throwable;
-use Log;
 
 class StudentController extends Controller
 {   
@@ -82,11 +82,11 @@ class StudentController extends Controller
         ];
     }
 
-    public function index()
+    public function index(Request $request)
     {
         $students = $this->paginateStudents();
 
-        if (request()->ajax()) {
+        if ($this->isAsyncCrudRequest($request)) {
             return $this->renderStudentList($students);
         }
 
@@ -112,7 +112,7 @@ class StudentController extends Controller
             return $this->studentValidationFailureResponse($request, $validator, $this->degreesForForm());
         }
 
-        $validated = $validator->validated();
+        $validated = $this->normalizeStudentPayload($validator->validated());
 
         if (User::where('username', $validated['username'])->exists()) {
             return $this->studentCustomErrorResponse(
@@ -128,24 +128,8 @@ class StudentController extends Controller
         DB::transaction(function () use (&$validated): void {
             $hashedPassword = $this->makePasswordHash($validated['password']);
 
-            $userData = [
-                'username' => $validated['username'],
-                'password' => $hashedPassword,
-                'role' => 'student',
-                'is_active' => true,
-            ];
-
-            if (Schema::hasColumn('users', 'must_change_password')) {
-                $userData['must_change_password'] = true;
-            }
-
-            $user = User::create($userData);
-
-            Profile::create([
-                'user_id' => $user->id,
-                'bio' => '',
-                'avatar' => '',
-            ]);
+            $user = User::create($this->studentUserPayload($validated, $hashedPassword, true));
+            $this->ensureProfileFor($user);
 
             $validated['password'] = $hashedPassword;
             $validated['user_id'] = $user->id;
@@ -153,7 +137,7 @@ class StudentController extends Controller
             Student::create($validated);
         });
 
-        if ($request->ajax()) {
+        if ($this->isAsyncCrudRequest($request)) {
             return $this->studentListJsonResponse('Student added successfully.');
         }
 
@@ -161,11 +145,11 @@ class StudentController extends Controller
     }
 
     
-    public function show(string $id)
+    public function show(Request $request, string $id)
     {
         $student = Student::with('degree')->findOrFail($id);
 
-        if (request()->ajax()) {
+        if ($this->isAsyncCrudRequest($request)) {
             return view('students.partials._detail', compact('student'));
         }
 
@@ -173,12 +157,12 @@ class StudentController extends Controller
     }
 
     
-    public function edit(string $id)
+    public function edit(Request $request, string $id)
     {
             $student = Student::findOrFail($id);
             $degrees = $this->degreesForForm();
 
-            if (request()->ajax()) {
+            if ($this->isAsyncCrudRequest($request)) {
                 return view('students.partials._form', compact('student', 'degrees'));
             }
 
@@ -198,7 +182,7 @@ class StudentController extends Controller
             return $this->studentValidationFailureResponse($request, $validator, $this->degreesForForm(), $student);
         }
 
-        $validated = $validator->validated();
+        $validated = $this->normalizeStudentPayload($validator->validated());
 
         $nameKeyQuery = User::where('username', $validated['username']);
         if ($userId) {
@@ -214,7 +198,9 @@ class StudentController extends Controller
             );
         }
 
-        if (! $userId && empty($validated['password'])) {
+        $hasLinkedUser = $userId && User::whereKey($userId)->exists();
+
+        if (! $hasLinkedUser && empty($validated['password'])) {
             return $this->studentCustomErrorResponse(
                 $request,
                 ['password' => 'Password is required when creating a linked user account.'],
@@ -229,40 +215,16 @@ class StudentController extends Controller
                 $studentPasswordHash = $this->makePasswordHash($validated['password']);
             }
 
-            $userData = [
-                'username' => $validated['username'],
-                'role' => 'student',
-                'is_active' => true,
-            ];
+            $userData = $this->studentUserPayload($validated, $studentPasswordHash, false);
+            $linkedUser = $userId ? User::find($userId) : null;
 
-            if ($studentPasswordHash !== null) {
-                $userData['password'] = $studentPasswordHash;
-            }
-
-            if ($userId) {
-                User::where('id', $userId)->update($userData);
+            if ($linkedUser) {
+                $linkedUser->update($userData);
+                $this->ensureProfileFor($linkedUser);
             } else {
-                $createData = $userData + [
-                    'password' => $studentPasswordHash,
-                ];
-
-                if (Schema::hasColumn('users', 'must_change_password')) {
-                    $createData['must_change_password'] = true;
-                }
-
-                $user = User::create($createData);
-
-                if (Schema::hasColumn('users', 'must_change_password') && isset($user->id)) {
-                    $user->must_change_password = true;
-                    $user->save();
-                }
+                $user = User::create($this->studentUserPayload($validated, $studentPasswordHash, true));
                 $validated['user_id'] = $user->id;
-
-                Profile::create([
-                    'user_id' => $user->id,
-                    'bio' => '',
-                    'avatar' => '',
-                ]);
+                $this->ensureProfileFor($user);
             }
 
             if ($studentPasswordHash !== null) {
@@ -277,7 +239,7 @@ class StudentController extends Controller
         $msg = "Student is Updated";
         Log::info($msg);
 
-        if ($request->ajax()) {
+        if ($this->isAsyncCrudRequest($request)) {
             return $this->studentListJsonResponse('Student updated successfully.');
         }
 
@@ -285,7 +247,7 @@ class StudentController extends Controller
     }
 
     
-    public function destroy(string $id)
+    public function destroy(Request $request, string $id)
     {
         $student = Student::findOrFail($id);
 
@@ -299,7 +261,7 @@ class StudentController extends Controller
             }
         });
 
-        if (request()->ajax()) {
+        if ($this->isAsyncCrudRequest($request)) {
             return $this->studentListJsonResponse('Student deleted successfully.');
         }
 
@@ -309,13 +271,13 @@ class StudentController extends Controller
 
     private function paginateStudents()
     {
-        return Student::with('degree')->paginate(5);
+        return Student::with('degree')->latest('id')->paginate(5);
     }
 
     private function degreesForForm()
     {
         try {
-            if (! Schema::hasTable('degrees')) {
+            if (! $this->degreesTableAvailable()) {
                 return collect();
             }
 
@@ -348,8 +310,121 @@ class StudentController extends Controller
             'contact_number' => 'required|string|max:255',
             'email' => ['required', 'email', 'max:255', Rule::unique('students', 'email')->ignore($studentId)],
             'description' => 'nullable|string',
-            'degree_id' => 'nullable|exists:degrees,id',
+            'degree_id' => $this->degreeIdRules(),
         ];
+    }
+
+    private function degreeIdRules(): array
+    {
+        $rules = ['nullable'];
+
+        if ($this->degreesTableAvailable()) {
+            $rules[] = Rule::exists('degrees', 'id');
+        }
+
+        return $rules;
+    }
+
+    private function degreesTableAvailable(): bool
+    {
+        try {
+            return Schema::hasTable('degrees');
+        } catch (Throwable $exception) {
+            Log::warning('Unable to inspect degrees table.', [
+                'error' => $exception->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    private function normalizeStudentPayload(array $validated): array
+    {
+        if (! $this->degreesTableAvailable()) {
+            $validated['degree_id'] = null;
+        }
+
+        return $validated;
+    }
+
+    private function studentUserPayload(array $validated, ?string $passwordHash, bool $isCreate): array
+    {
+        $payload = [];
+
+        if ($this->usersColumnExists('name')) {
+            $payload['name'] = $this->studentDisplayName($validated);
+        }
+
+        if ($this->usersColumnExists('username')) {
+            $payload['username'] = $validated['username'];
+        }
+
+        if ($passwordHash !== null && $this->usersColumnExists('password')) {
+            $payload['password'] = $passwordHash;
+        }
+
+        if ($this->usersColumnExists('role')) {
+            $payload['role'] = 'student';
+        }
+
+        if ($this->usersColumnExists('is_active')) {
+            $payload['is_active'] = true;
+        }
+
+        if ($isCreate && $this->usersColumnExists('must_change_password')) {
+            $payload['must_change_password'] = true;
+        }
+
+        return $payload;
+    }
+
+    private function studentDisplayName(array $validated): string
+    {
+        $name = trim(implode(' ', array_filter([
+            $validated['fname'] ?? null,
+            $validated['mname'] ?? null,
+            $validated['lname'] ?? null,
+        ])));
+
+        return $name !== '' ? $name : $validated['username'];
+    }
+
+    private function usersColumnExists(string $column): bool
+    {
+        try {
+            return Schema::hasColumn('users', $column);
+        } catch (Throwable $exception) {
+            Log::warning('Unable to inspect users table column.', [
+                'column' => $column,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return false;
+        }
+    }
+
+    private function ensureProfileFor(User $user): void
+    {
+        try {
+            if (! Schema::hasTable('profiles')) {
+                return;
+            }
+
+            Profile::firstOrCreate(
+                ['user_id' => $user->id],
+                ['bio' => '', 'avatar' => '']
+            );
+        } catch (Throwable $exception) {
+            Log::warning('Unable to create student profile.', [
+                'user_id' => $user->id,
+                'error' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    private function isAsyncCrudRequest(Request $request): bool
+    {
+        return $request->ajax() || $request->expectsJson();
     }
 
     private function renderStudentList($students, ?string $message = null): View

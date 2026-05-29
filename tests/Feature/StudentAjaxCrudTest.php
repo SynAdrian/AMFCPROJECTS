@@ -81,6 +81,7 @@ class StudentAjaxCrudTest extends TestCase
         $storeResponse->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'Student added successfully.')
+            ->assertSee('ajax_store_student@example.com', false)
             ->assertDontSee('PROMO50', false);
 
         $student = Student::where('username', 'ajax_store_student')->firstOrFail();
@@ -112,6 +113,7 @@ class StudentAjaxCrudTest extends TestCase
         $updateResponse->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'Student updated successfully.')
+            ->assertSee('ajax_store_student_updated@example.com', false)
             ->assertDontSee('PROMO50', false);
 
         $student->refresh();
@@ -226,6 +228,84 @@ class StudentAjaxCrudTest extends TestCase
         $this->assertSame('standalone_student_updated@example.com', $student->email);
         $this->assertSame('standalone_student_updated', $linkedUser->username);
         $this->assertTrue(Hash::check('Password123!', $linkedUser->password));
+    }
+
+    public function test_admin_can_create_student_without_degree_assignment(): void
+    {
+        $admin = $this->makeAdminUser();
+
+        $this->adminSession($admin)
+            ->get(route('students.create'))
+            ->assertOk()
+            ->assertSee('-- Select a Degree Program --', false);
+
+        $response = $this->adminSession($admin)
+            ->post(route('students.store'), [
+                'username' => 'student_without_degree',
+                'password' => 'Password123!',
+                'password_confirmation' => 'Password123!',
+                'fname' => 'No',
+                'mname' => '',
+                'lname' => 'Degree',
+                'contact_number' => '09170001111',
+                'email' => 'student_without_degree@example.com',
+                'description' => 'No degree yet',
+                'degree_id' => '',
+            ]);
+
+        $response->assertRedirect(route('students.index'));
+
+        $student = Student::where('username', 'student_without_degree')->firstOrFail();
+
+        $this->assertNull($student->degree_id);
+        $this->assertDatabaseHas('users', [
+            'id' => $student->user_id,
+            'name' => 'No Degree',
+            'username' => 'student_without_degree',
+            'role' => 'student',
+        ]);
+    }
+
+    public function test_admin_can_repair_student_without_linked_user_during_update(): void
+    {
+        $admin = $this->makeAdminUser();
+        $degree = Degree::create(['name' => 'Bachelor of Science in Information Systems']);
+        $student = Student::create([
+            'username' => 'orphan_student',
+            'password' => Hash::make('Password123!'),
+            'fname' => 'Orphan',
+            'mname' => '',
+            'lname' => 'Student',
+            'contact_number' => '09172223333',
+            'email' => 'orphan_student@example.com',
+            'description' => 'Missing linked user',
+            'degree_id' => $degree->id,
+            'user_id' => null,
+        ]);
+
+        $response = $this->adminSession($admin)
+            ->put(route('students.update', $student->id), [
+                'username' => 'orphan_student_repaired',
+                'password' => 'Password456!',
+                'password_confirmation' => 'Password456!',
+                'fname' => 'Repaired',
+                'mname' => '',
+                'lname' => 'Student',
+                'contact_number' => '09174445555',
+                'email' => 'orphan_student_repaired@example.com',
+                'description' => 'Linked user recreated',
+                'degree_id' => $degree->id,
+            ]);
+
+        $response->assertRedirect(route('students.show', $student->id));
+
+        $student->refresh();
+        $linkedUser = User::findOrFail($student->user_id);
+
+        $this->assertNotNull($student->user_id);
+        $this->assertSame('orphan_student_repaired', $linkedUser->username);
+        $this->assertSame('student', $linkedUser->role);
+        $this->assertTrue(Hash::check('Password456!', $linkedUser->password));
     }
 
     private function adminSession(User $admin): self
