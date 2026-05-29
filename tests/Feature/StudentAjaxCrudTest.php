@@ -266,6 +266,73 @@ class StudentAjaxCrudTest extends TestCase
         ]);
     }
 
+    public function test_invalid_degree_assignment_does_not_block_student_create_or_update(): void
+    {
+        $admin = $this->makeAdminUser();
+        $degree = Degree::create(['name' => 'Bachelor of Science in Optional Degree']);
+
+        $createResponse = $this->adminSession($admin)
+            ->post(route('students.store'), [
+                'username' => 'student_invalid_degree',
+                'password' => 'Password123!',
+                'password_confirmation' => 'Password123!',
+                'fname' => 'Invalid',
+                'mname' => '',
+                'lname' => 'Degree',
+                'contact_number' => '09170002222',
+                'email' => 'student_invalid_degree@example.com',
+                'description' => 'Invalid degree should be ignored',
+                'degree_id' => 999999,
+            ]);
+
+        $createResponse->assertRedirect(route('students.index'));
+
+        $student = Student::where('username', 'student_invalid_degree')->firstOrFail();
+
+        $this->assertNull($student->degree_id);
+
+        $updateResponse = $this->adminSession($admin)
+            ->put(route('students.update', $student->id), [
+                'username' => 'student_invalid_degree_updated',
+                'password' => '',
+                'password_confirmation' => '',
+                'fname' => 'Invalid',
+                'mname' => '',
+                'lname' => 'Degree Updated',
+                'contact_number' => '09170003333',
+                'email' => 'student_invalid_degree_updated@example.com',
+                'description' => 'Still works with invalid degree',
+                'degree_id' => 'not-a-degree',
+            ]);
+
+        $updateResponse->assertRedirect(route('students.show', $student->id));
+
+        $student->refresh();
+
+        $this->assertNull($student->degree_id);
+        $this->assertSame('student_invalid_degree_updated', $student->username);
+
+        $validUpdateResponse = $this->adminSession($admin)
+            ->put(route('students.update', $student->id), [
+                'username' => 'student_valid_degree_updated',
+                'password' => '',
+                'password_confirmation' => '',
+                'fname' => 'Valid',
+                'mname' => '',
+                'lname' => 'Degree Updated',
+                'contact_number' => '09170004444',
+                'email' => 'student_valid_degree_updated@example.com',
+                'description' => 'Valid degree still saves',
+                'degree_id' => $degree->id,
+            ]);
+
+        $validUpdateResponse->assertRedirect(route('students.show', $student->id));
+
+        $student->refresh();
+
+        $this->assertSame($degree->id, $student->degree_id);
+    }
+
     public function test_admin_can_repair_student_without_linked_user_during_update(): void
     {
         $admin = $this->makeAdminUser();

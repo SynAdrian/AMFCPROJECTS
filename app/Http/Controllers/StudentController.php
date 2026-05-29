@@ -316,13 +316,7 @@ class StudentController extends Controller
 
     private function degreeIdRules(): array
     {
-        $rules = ['nullable'];
-
-        if ($this->degreesTableAvailable()) {
-            $rules[] = Rule::exists('degrees', 'id');
-        }
-
-        return $rules;
+        return ['nullable'];
     }
 
     private function degreesTableAvailable(): bool
@@ -340,11 +334,33 @@ class StudentController extends Controller
 
     private function normalizeStudentPayload(array $validated): array
     {
-        if (! $this->degreesTableAvailable()) {
-            $validated['degree_id'] = null;
-        }
+        $validated['degree_id'] = $this->resolveDegreeId($validated['degree_id'] ?? null);
 
         return $validated;
+    }
+
+    private function resolveDegreeId($degreeId): ?int
+    {
+        if (blank($degreeId) || ! is_numeric($degreeId)) {
+            return null;
+        }
+
+        $degreeId = (int) $degreeId;
+
+        if ($degreeId < 1 || ! $this->degreesTableAvailable()) {
+            return null;
+        }
+
+        try {
+            return Degree::whereKey($degreeId)->exists() ? $degreeId : null;
+        } catch (Throwable $exception) {
+            Log::warning('Unable to validate degree assignment for student form.', [
+                'degree_id' => $degreeId,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 
     private function studentUserPayload(array $validated, ?string $passwordHash, bool $isCreate): array
