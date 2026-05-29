@@ -17,6 +17,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Response;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\ViewErrorBag;
+use Throwable;
 use Log;
 
 class StudentController extends Controller
@@ -94,7 +95,7 @@ class StudentController extends Controller
 
     public function create(Request $request)
     {
-        $degrees = Degree::orderBy('name')->get();
+        $degrees = $this->degreesForForm();
 
         if ($request->ajax()) {
             return view('students.partials._form', compact('degrees'));
@@ -108,7 +109,7 @@ class StudentController extends Controller
         $validator = Validator::make($request->all(), $this->studentRules());
 
         if ($validator->fails()) {
-            return $this->studentValidationFailureResponse($request, $validator, Degree::all());
+            return $this->studentValidationFailureResponse($request, $validator, $this->degreesForForm());
         }
 
         $validated = $validator->validated();
@@ -117,7 +118,7 @@ class StudentController extends Controller
             return $this->studentCustomErrorResponse(
                 $request,
                 ['username' => 'Username already exists as a users.username key.'],
-                Degree::all()
+                $this->degreesForForm()
             );
         }
 
@@ -175,7 +176,7 @@ class StudentController extends Controller
     public function edit(string $id)
     {
             $student = Student::findOrFail($id);
-            $degrees = Degree::all();
+            $degrees = $this->degreesForForm();
 
             if (request()->ajax()) {
                 return view('students.partials._form', compact('student', 'degrees'));
@@ -194,7 +195,7 @@ class StudentController extends Controller
         $validator = Validator::make($request->all(), $this->studentRules($student, $userId));
 
         if ($validator->fails()) {
-            return $this->studentValidationFailureResponse($request, $validator, Degree::all(), $student);
+            return $this->studentValidationFailureResponse($request, $validator, $this->degreesForForm(), $student);
         }
 
         $validated = $validator->validated();
@@ -208,7 +209,7 @@ class StudentController extends Controller
             return $this->studentCustomErrorResponse(
                 $request,
                 ['username' => 'Username already exists as a users.username key.'],
-                Degree::all(),
+                $this->degreesForForm(),
                 $student
             );
         }
@@ -217,7 +218,7 @@ class StudentController extends Controller
             return $this->studentCustomErrorResponse(
                 $request,
                 ['password' => 'Password is required when creating a linked user account.'],
-                Degree::all(),
+                $this->degreesForForm(),
                 $student
             );
         }
@@ -309,6 +310,23 @@ class StudentController extends Controller
     private function paginateStudents()
     {
         return Student::with('degree')->paginate(5);
+    }
+
+    private function degreesForForm()
+    {
+        try {
+            if (! Schema::hasTable('degrees')) {
+                return collect();
+            }
+
+            return Degree::orderBy('name')->get();
+        } catch (Throwable $exception) {
+            Log::warning('Unable to load degrees for student form.', [
+                'error' => $exception->getMessage(),
+            ]);
+
+            return collect();
+        }
     }
 
     private function studentRules(?Student $student = null, ?int $userId = null): array
