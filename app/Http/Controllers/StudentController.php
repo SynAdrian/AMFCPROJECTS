@@ -92,7 +92,7 @@ class StudentController extends Controller
         return view('student')->with('students', $students);
     }
 
-    public function create()
+    public function create(Request $request)
     {
         $degrees = Degree::all();
 
