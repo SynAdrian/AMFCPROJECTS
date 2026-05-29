@@ -94,9 +94,9 @@ class StudentController extends Controller
 
     public function create(Request $request)
     {
-        $degrees = Degree::all();
+        $degrees = Degree::orderBy('name')->get();
 
-        if (request()->ajax()) {
+        if ($request->ajax()) {
             return view('students.partials._form', compact('degrees'));
         }
 
