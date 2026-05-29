@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Student;
 use App\Models\Teacher;
 use App\Models\User;
+use App\Models\Course;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
@@ -40,8 +41,10 @@ class DashboardController extends Controller
             'studentCount' => Student::count(),
             'teacherCount' => $teachersTableExists ? Teacher::count() : 0,
             'userCount' => User::count(),
+            'courseCount' => Course::count(),
             'latestStudents' => Student::latest('id')->take(5)->get(),
             'latestTeachers' => $teachersTableExists ? Teacher::latest('id')->take(5)->get() : collect(),
+            'latestCourses' => Course::latest('id')->take(5)->get(),
             'teachersTableExists' => $teachersTableExists,
         ]);
     }

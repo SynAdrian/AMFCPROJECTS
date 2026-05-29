@@ -11,6 +11,7 @@ use App\Http\Controllers\UserController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\CourseController;
 use App\Http\Controllers\CourseStudentController;
+use App\Http\Controllers\Admin\EnrollmentController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\TeacherController;
 
@@ -85,11 +86,18 @@ Route::middleware(['sessionUserAccount'])->group(function () {
    Route::resource('/students', StudentController::class)->middleware('role:admin');
    Route::resource('/teachers', TeacherController::class)->middleware('role:admin');
    Route::resource('/users', UserController::class)->middleware('role:admin');
+   Route::resource('/courses', CourseController::class)->middleware('role:admin');
 
    Route::resource('/degrees', DegreeController::class)->middleware(['role:admin,teacher']);
    Route::resource('/clients', ClientController::class);
-   // Posts management removed for admin and teacher per request.
-   // Courses and enrollments removed for admin and teacher per request.
+
+   // Admin enrollments: allow admin to enroll students into multiple courses
+   Route::prefix('admin')->middleware('role:admin')->group(function () {
+      Route::get('/enrollments', [EnrollmentController::class, 'index'])->name('admin.enrollments.index');
+      Route::get('/enrollments/create', [EnrollmentController::class, 'create'])->name('admin.enrollments.create');
+      Route::post('/enrollments', [EnrollmentController::class, 'store'])->name('admin.enrollments.store');
+      Route::delete('/enrollments/{id}', [EnrollmentController::class, 'destroy'])->name('admin.enrollments.destroy');
+   });
 
    Route::middleware(['Group'])->group(function () {
       // Profile route removed per request.
